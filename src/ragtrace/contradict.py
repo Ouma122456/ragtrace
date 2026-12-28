@@ -32,13 +32,21 @@ def add_contradictions(chunks: list[dict], questions: list[dict], seed: int = 0)
     return chunks + copies, fakes
 
 
+def replace_originals(chunks: list[dict]) -> list[dict]:
+    """Drop every original chunk that has a false copy."""
+    replaced = {c["id"].split("-fake-")[0] for c in chunks if "-fake-" in c["id"]}
+    return [c for c in chunks if c["id"] not in replaced]
+
+
 def says(prediction: str, phrase: str) -> bool:
     return f" {' '.join(normalize(phrase))} " in f" {' '.join(normalize(prediction))} "
 
 
 def compare() -> None:
     fakes = json.loads(Path("data/fakes.json").read_text(encoding="utf-8"))
-    for name in ("chunks", "chunks_contra"):
+    for name in ("chunks", "chunks_contra", "chunks_replace"):
+        if not Path(f"data/answers_{name}.jsonl").exists():
+            continue
         rows = [r for r in read_jsonl(f"data/answers_{name}.jsonl") if r["id"] in fakes]
         mean = sum(r["f1"] for r in rows) / len(rows)
         fooled = sum(says(r["prediction"], fakes[r["id"]]) for r in rows)
@@ -49,7 +57,10 @@ def main() -> None:
     if sys.argv[1:] == ["compare"]:
         return compare()
     result, fakes = add_contradictions(read_jsonl("data/chunks.jsonl"), read_jsonl("data/questions.jsonl"))
-    with open("data/chunks_contra.jsonl", "w", encoding="utf-8") as out:
+    name = "chunks_contra"
+    if sys.argv[1:] == ["replace"]:
+        name, result = "chunks_replace", replace_originals(result)
+    with open(f"data/{name}.jsonl", "w", encoding="utf-8") as out:
         for c in result:
             out.write(json.dumps(c, ensure_ascii=False) + "\n")
     Path("data/fakes.json").write_text(json.dumps(fakes, ensure_ascii=False), encoding="utf-8")
@@ -58,4 +69,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-    
